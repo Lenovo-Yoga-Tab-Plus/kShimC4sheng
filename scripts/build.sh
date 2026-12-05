@@ -51,12 +51,19 @@ for f in "$payload/stock-boot.img" "$payload/linux-Image" "$payload/linux.dtb" "
 done
 initrd=()
 if [ -f "$payload/linux-initrd.img" ]; then initrd=(--initrd "$payload/linux-initrd.img"); fi
+android=()
+if [ -f "$payload/android.dtb" ] || [ -f "$payload/android-initrd.img" ]; then
+  [ -f "$payload/android.dtb" ] && [ -f "$payload/android-initrd.img" ] || {
+    echo "android.dtb and android-initrd.img are used together" >&2; exit 1; }
+  android=(--android-dtb "$payload/android.dtb" --android-ramdisk "$payload/android-initrd.img")
+fi
 
 python3 "$ROOT/packer/make_boot.py" \
   --stock-boot "$payload/stock-boot.img" \
   --linux-image "$payload/linux-Image" \
   --dtb "$payload/linux.dtb" \
   "${initrd[@]}" \
+  "${android[@]}" \
   --runtime "$runtime" \
   --out "$out" \
   --default "$default" \

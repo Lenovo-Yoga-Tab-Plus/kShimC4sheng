@@ -269,8 +269,6 @@ static void clean_to_poc(uint64_t address, uint64_t size)
 #define ANDROID_DTB_BASE    UINT64_C(0xab000000)
 #define ANDROID_INITRD_BASE UINT64_C(0xb5000000)
 
-static uint64_t android_kernel_base;
-
 static int range_hits_shim(uint64_t base, uint64_t size)
 {
     uint64_t shim = kshim_mmu_image_base();
@@ -324,7 +322,6 @@ static int publish_android_initrd(const MANIFEST_VIEW *view,
     void *blob;
     int chosen;
 
-    android_kernel_base = 0;
     if (!dtb || !ramdisk || !dtb->size || !ramdisk->size)
         return -1;
     if (linux_base > UINT64_MAX - dtb->offset ||
@@ -369,8 +366,6 @@ static int publish_android_initrd(const MANIFEST_VIEW *view,
         fdt_setprop_u64(blob, chosen, "linux,initrd-end", rd_end) != 0)
         return -1;
     clean_to_poc(dt_at, dtb->size);
-    if (kernel_at != linux_base)
-        android_kernel_base = kernel_at;
     printf("Android kernel 0x%lx initrd 0x%lx-0x%lx dtb 0x%lx\n",
            kernel_at, rd_at, rd_end, dt_at);
     *dt_out = dt_at;
@@ -1023,7 +1018,9 @@ int kshim_main(
             !(entry->flags & MF_ENTRY_FLAG_HAS_DEVICE_TREE_BLOB)) {
             dt_probe_report((void *)runtime_fdt, "m14:base=selected");
         }
-        uint64_t selected_device_tree = device_tree_address;
+        uint64_t selected_device_tree;
+prepare_selected_dt:
+        selected_device_tree = device_tree_address;
         if (entry->flags & MF_ENTRY_FLAG_HAS_DEVICE_TREE_BLOB) {
             const MANIFEST_ENTRY *dtb =
                 view.entries[entry->device_tree_blob_entry];
@@ -1507,7 +1504,9 @@ int kshim_main(
                         (candidate->flags & MF_ENTRY_FLAG_BASE_IMAGE) == 0 &&
                         (candidate->flags & MF_ENTRY_FLAG_EXECUTABLE) != 0) {
                         entry = candidate;
-                        break;
+                        /* The Linux DTB handoff above ran for the Android
+                         * entry. Run it again for this entry. */
+                        goto prepare_selected_dt;
                     }
                 }
             } else {
@@ -1538,9 +1537,6 @@ int kshim_main(
             uint64_t entry_offset = entry->flags & MF_ENTRY_FLAG_BASE_IMAGE
                 ? 4 : entry->entry_offset;
             uint64_t boot_at = linux_base + entry->offset;
-            if ((entry->flags & MF_ENTRY_FLAG_BASE_IMAGE) != 0 &&
-                android_kernel_base != 0)
-                boot_at = android_kernel_base;
             printf("Booting ");
             print_entry_name(entry);
             printf(" at 0x%lx with DTB at 0x%lx\n",

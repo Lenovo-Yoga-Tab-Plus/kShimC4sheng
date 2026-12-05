@@ -226,7 +226,7 @@ def verify(packed, stock, staged, args):
     elif "HAS_DTB" in linux["flag_names"]:
         die("entry 1 unexpectedly carries a DTB")
     if staged.get("initrd"):
-        initrd_entry = m["entries"][len(exp) - 1]
+        initrd_entry = m["entries"][exp.index("initrd")]
         if initrd_entry["type_name"] != "Blob" or initrd_entry["size"] != os.path.getsize(staged["initrd"]):
             die("initrd entry mismatch")
 

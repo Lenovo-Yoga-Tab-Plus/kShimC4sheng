@@ -21,6 +21,8 @@ options:
   --default android|linux   menu default (default: android)
   --timeout-ms N      menu timeout (default: 8000)
   --bootargs STR      Linux cmdline (default: the selected device env)
+  --android-dtb <file>      Android DTB for the base image
+  --android-ramdisk <file>  Android initrd for the base image
   --keep-payload      keep the extracted payload directory
   -h, --help
 
@@ -30,6 +32,7 @@ USAGE
 }
 
 stock=""; distro=""; image=""; dtb=""; initrd=""
+android_dtb=""; android_ramdisk=""
 out="$ROOT/out/boot_a.img"; runtime="${KSHIM_RUNTIME:-}"
 if [ -z "$runtime" ]; then
   if [ -f "$ROOT/out/runtime.bin" ]; then runtime="$ROOT/out/runtime.bin"
@@ -44,6 +47,8 @@ while [ $# -gt 0 ]; do
     --linux-image) image=$2; shift 2 ;;
     --dtb) dtb=$2; shift 2 ;;
     --initrd) initrd=$2; shift 2 ;;
+    --android-dtb) android_dtb=$2; shift 2 ;;
+    --android-ramdisk) android_ramdisk=$2; shift 2 ;;
     --out|-o) out=$2; shift 2 ;;
     --runtime) runtime=$2; shift 2 ;;
     --default) default=$2; shift 2 ;;
@@ -94,6 +99,11 @@ else
   prep+=(--linux-image "$image" --dtb "$dtb")
   [ -n "$initrd" ] && prep+=(--initrd "$initrd")
 fi
+if [ -n "$android_dtb" ] || [ -n "$android_ramdisk" ]; then
+  [ -n "$android_dtb" ] && [ -n "$android_ramdisk" ] || {
+    echo "--android-dtb and --android-ramdisk are used together" >&2; exit 1; }
+  prep+=(--android-dtb "$android_dtb" --android-ramdisk "$android_ramdisk")
+fi
 "$ROOT/scripts/prepare.sh" "${prep[@]}"
 [ "$keep" -eq 1 ] && echo "payload kept in $work"
 
@@ -103,4 +113,4 @@ fi
 
 echo
 echo "boot image: $out"
-echo "next: fastboot flash boot_a $out   (or scripts/flash.sh --image $out)"
+echo "next: scripts/flash.sh --image $out"
