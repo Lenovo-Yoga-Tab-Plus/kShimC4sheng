@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 import struct
 import subprocess
 import sys
@@ -71,6 +72,42 @@ class PackTest(unittest.TestCase):
         self.assertEqual(m["entries"][1]["dtb_entry"], 2)
         self.assertGreaterEqual(m["entries"][2]["size"], os.path.getsize(self.dtb))
         self.assertEqual(m["entries"][3]["size"], 4 * 1024 * 1024)
+
+    def test_lapis_splice_rejects_header_only(self):
+        stock = Path(self.d, "stock-lapis.img")
+        packed = Path(self.d, "short.bin")
+        out = Path(self.d, "splice.img")
+        with stock.open("wb") as stream:
+            stream.write(b"ANDROID!")
+            stream.seek(0x21D0000)
+            stream.write(b"AVB0")
+            stream.seek(96 * 1024 * 1024 - 64)
+            stream.write(struct.pack(">4s8xQQQ28x", b"AVBf", 0x21D0000, 0x21D0000, 0x9C0))
+        header = bytearray(helpers.make_image(64))
+        struct.pack_into("<Q", header, 48, 0x21D1000)
+        struct.pack_into("<I", header, 0, 0x94000000 | (0x21D1000 // 4))
+        packed.write_bytes(header)
+        script = Path(helpers.ROOT, "scripts", "splice-lapis-boot-b.py")
+        proc = subprocess.run([sys.executable, script, "--stock-boot", stock,
+                               "--packed", packed, "--out", out], capture_output=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn(b"manifest", proc.stderr)
+        self.assertFalse(out.exists())
+
+    def test_lapis_payload_validation(self):
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        image, info = self.load()
+        packed = image["kernel"]
+        manifest.validate_lapis(packed)
+        for length in (0, 64, info["shim_offset"], len(packed) - 1):
+            with self.assertRaises(manifest.ManifestError):
+                manifest.validate_lapis(packed[:length])
+        bad = bytearray(packed)
+        struct.pack_into("<Q", bad, info["manifest_offset"] + manifest.HEADER_SIZE + 8,
+                         len(packed) + 1)
+        with self.assertRaises(manifest.ManifestError):
+            manifest.validate_lapis(bad)
 
     def test_linux_default_and_bootargs(self):
         p = self.build("--default", "linux", "--timeout-ms", "3000",

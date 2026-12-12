@@ -37,7 +37,7 @@ def parse(raw):
     shim_off = u64(raw, 48)
     if manifest_off + manifest_size > len(raw):
         raise ManifestError("manifest outside packed blob")
-    if manifest_off < HEADER_SIZE or manifest_off + manifest_size < HEADER_SIZE:
+    if manifest_off < HEADER_SIZE or manifest_size < HEADER_SIZE:
         raise ManifestError("bad manifest offset/size")
 
     m = raw[manifest_off:manifest_off + manifest_size]
@@ -64,6 +64,8 @@ def parse(raw):
         if pos + ENTRY_SIZE > len(m):
             raise ManifestError("truncated manifest entry")
         name_len = u32(m, pos + 52)
+        if name_len > len(m) - pos - ENTRY_SIZE:
+            raise ManifestError("truncated entry name")
         name = m[pos + 56:pos + 56 + name_len].split(b"\x00", 1)[0].decode("utf-8", "replace")
         entries.append({
             "offset": u64(m, pos + 0),
@@ -92,3 +94,37 @@ def parse(raw):
         "base_image": base,
         "entries": entries,
     }
+
+def validate_lapis(raw):
+    """Check that every required component survives the stock image splice."""
+    info = parse(raw)
+    start = info["shim_offset"]
+    end = info["manifest_offset"]
+    if not 64 <= start < end or info["image_size"] != len(raw):
+        raise ManifestError("incomplete packed image")
+    entries = info["entries"]
+    if info["default_entry"] >= len(entries):
+        raise ManifestError("missing default entry")
+    regions = []
+    for entry in entries:
+        off, size = entry["offset"], entry["size"]
+        if not size or off + size > end or entry["entry_offset"] >= size:
+            raise ManifestError("invalid payload extent")
+        if entry["flags"] & 1:
+            if off or size > start:
+                raise ManifestError("invalid base image")
+        elif off < start:
+            raise ManifestError("payload outside copied region")
+        if entry["flags"] & 8:
+            idx = entry["dtb_entry"]
+            if idx >= len(entries) or entries[idx]["type"] != 5:
+                raise ManifestError("missing device tree")
+        regions.append((off, off + size))
+    regions.sort()
+    if any(a[1] > b[0] for a, b in zip(regions, regions[1:])):
+        raise ManifestError("overlapping payloads")
+    if not any(e["type"] == 3 and e["offset"] == start for e in entries):
+        raise ManifestError("missing shim")
+    if not any(e["type"] == 1 and e["offset"] > start for e in entries):
+        raise ManifestError("missing Linux payload")
+    return info

@@ -16,6 +16,10 @@ so the packer emits the shim there.
 import argparse
 import struct
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "packer"))
+import manifest
 
 PAGE = 4096
 VBMETA_OFF = 0x21D0000
@@ -42,7 +46,7 @@ def main():
 
     boot = bytearray(open(args.stock_boot, "rb").read())
     packed = open(args.packed, "rb").read()
-    if boot[:8] != b"ANDROID!" or len(boot) < PAGE + 64:
+    if boot[:8] != b"ANDROID!" or len(boot) != 96 * 1024 * 1024:
         die("stock boot is not an Android boot image")
     footer = boot[-64:]
     if footer[:4] != b"AVBf":
@@ -55,7 +59,10 @@ def main():
     if boot[voff:voff + 4] != b"AVB0":
         die("vbmeta magic is missing at %#x" % voff)
 
-    shim_off = struct.unpack_from("<Q", packed, 0x30)[0]
+    try:
+        shim_off = manifest.validate_lapis(packed)["shim_offset"]
+    except manifest.ManifestError as exc:
+        die(str(exc))
     if shim_off != args.shim_offset:
         die("packed shim is at %#x, want %#x" % (shim_off, args.shim_offset))
     file_shim = PAGE + shim_off
