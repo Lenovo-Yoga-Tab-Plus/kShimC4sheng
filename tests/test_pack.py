@@ -100,6 +100,19 @@ class PackTest(unittest.TestCase):
         image, info = self.load()
         packed = image["kernel"]
         manifest.validate_lapis(packed)
+        header = info["manifest_offset"]
+        first = header + manifest.HEADER_SIZE
+        for fmt, offset, value in [
+            ("<H", header + 4, 65535), ("<H", header + 6, 2),
+            ("<I", header + 12, len(info["entries"]) - 1),
+            ("<I", first + 20, 1), ("<I", first + 40, 22),
+            ("<I", first + 32, 1),
+        ]:
+            with self.subTest(offset=offset, value=value):
+                invalid = bytearray(packed)
+                struct.pack_into(fmt, invalid, offset, value)
+                with self.assertRaises(manifest.ManifestError):
+                    manifest.validate_lapis(invalid)
         for length in (0, 64, info["shim_offset"], len(packed) - 1):
             with self.assertRaises(manifest.ManifestError):
                 manifest.validate_lapis(packed[:length])
